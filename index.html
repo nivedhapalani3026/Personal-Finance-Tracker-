@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Personal Finance Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#0c0d0d;--glass: rgba(255,255,255,0.03);}
+    *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{margin:0;background:linear-gradient(180deg,#a3e96b 0%, #a3e96b 100%);color:#0d0d0e;min-height:100vh;padding:20px}
+    .app{max-width:1100px;margin:0 auto;}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .top{display:flex;gap:12px;align-items:center}
+    .card{background:var(--glass);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    .grid{display:grid;grid-template-columns:360px 1fr;gap:16px}
+    form{display:flex;flex-direction:column;gap:10px}
+    input,select{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px;border-radius:8px;color:inherit}
+    button{background:var(--accent);border:none;padding:10px 12px;border-radius:8px;color:#022;cursor:pointer;font-weight:600}
+    .transactions{max-height:420px;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px}
+    .tx{display:flex;align-items:center;justify-content:space-between;padding:8px;border-radius:8px;background:rgba(255,255,255,0.02)}
+    .tx .left{display:flex;gap:8px;align-items:center}
+    .badge{padding:6px 10px;border-radius:8px;background:rgba(0,0,0,0.2);font-size:12px}
+    .muted{color:var(--muted);font-size:13px}
+    .controls{display:flex;gap:8px}
+    .small{padding:6px 8px;font-size:13px}
+    .summary{display:flex;gap:12px;align-items:center}
+    .summary .box{padding:10px;border-radius:10px;background:rgba(255,255,255,0.02);min-width:140px}
+    canvas{background:transparent}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    @media(max-width:880px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Personal Finance Tracker</h1>
+      <div class="top">
+        <div class="muted">Demo data included • LocalStorage-backed</div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h3 style="margin-top:0">Add Transaction</h3>
+        <form id="tx-form">
+          <input id="title" placeholder="Title (e.g., Groceries)" required />
+          <input id="amount" type="number" step="0.01" placeholder="Amount (positive number)" required />
+          <select id="type">
+            <option value="expense">Expense</option>
+            <option value="income">Income</option>
+          </select>
+          <input id="category" placeholder="Category (e.g., Food, Salary)" required />
+          <input id="date" type="date" />
+          <div style="display:flex;gap:8px">
+            <button type="submit">Add</button>
+            <button type="button" id="clear-local" class="small">Clear All</button>
+            <button type="button" id="populate-sample" class="small">Load Sample</button>
+          </div>
+        </form>
+
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.03);margin:12px 0">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="muted">Transactions</div>
+          <div>
+            <select id="filter-type">
+              <option value="all">All</option>
+              <option value="income">Income</option>
+              <option value="expense">Expense</option>
+            </select>
+            <select id="currency-select">
+              <option value="USD">USD</option>
+              <option value="EUR">EUR</option>
+              <option value="INR">INR</option>
+              <option value="GBP">GBP</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="transactions card" id="tx-list"></div>
+      </div>
+
+      <div>
+        <div class="card" style="margin-bottom:12px">
+          <div class="summary">
+            <div class="box">
+              <div class="muted">Balance</div>
+              <div id="balance" style="font-size:20px;font-weight:700">₹0.00</div>
+            </div>
+            <div class="box">
+              <div class="muted">Total Income</div>
+              <div id="income" style="font-size:18px;font-weight:700">₹0.00</div>
+            </div>
+            <div class="box">
+              <div class="muted">Total Expense</div>
+              <div id="expense" style="font-size:18px;font-weight:700">₹0.00</div>
+            </div>
+            <div style="margin-left:auto">
+              <div class="muted">Live rates powered by exchangerate.host</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px;margin-bottom:12px">
+          <h3 style="margin:0 0 8px 0">Expenses by Category</h3>
+          <canvas id="pieChart" height="200"></canvas>
+        </div>
+
+        <div class="card" style="padding:12px">
+          <h3 style="margin:0 0 8px 0">Balance Over Time</h3>
+          <canvas id="lineChart" height="200"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Tip: edit/delete a transaction using the buttons. Data persists in localStorage under <code>pf_transactions</code>.
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    // Transaction class and FinanceManager (OOP) -------------------------------------------------
+    class Transaction {
+      constructor({id, title, amount, category, type, date}){
+        this.id = id ?? Date.now().toString();
+        this.title = title;
+        this.amount = Number(amount);
+        this.category = category;
+        this.type = type; // 'income' or 'expense'
+        this.date = date ? new Date(date).toISOString().slice(0,10) : new Date().toISOString().slice(0,10);
+      }
+    }
+
+    class FinanceManager {
+      constructor(storageKey = 'pf_transactions'){
+        this.storageKey = storageKey;
+        this.transactions = this.load();
+      }
+
+      add(tx){
+        this.transactions.push(new Transaction(tx));
+        this.save();
+      }
+
+      edit(id, patch){
+        const i = this.transactions.findIndex(t=>t.id===id);
+        if(i===-1) throw new Error('Transaction not found');
+        this.transactions[i] = {...this.transactions[i], ...patch};
+        this.save();
+      }
+
+      delete(id){
+        this.transactions = this.transactions.filter(t=>t.id!==id);
+        this.save();
+      }
+
+      clear(){
+        this.transactions = [];
+        this.save();
+      }
+
+      load(){
+        try{
+          const raw = localStorage.getItem(this.storageKey);
+          if(!raw) return [];
+          const parsed = JSON.parse(raw);
+          return parsed.map(p=>new Transaction(p));
+        }catch(e){console.error('Load error',e);return []}
+      }
+
+      save(){
+        localStorage.setItem(this.storageKey, JSON.stringify(this.transactions));
+      }
+
+      totals(){
+        const income = this.transactions.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
+        const expense = this.transactions.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
+        const balance = income - expense;
+        return {income, expense, balance};
+      }
+
+      byCategory(){
+        const map = {};
+        this.transactions.filter(t=>t.type==='expense').forEach(t=>{
+          map[t.category] = (map[t.category]||0) + t.amount;
+        });
+        return map;
+      }
+
+      balanceSeries(){
+        // returns array of {date, balance}
+        const sorted = [...this.transactions].sort((a,b)=>new Date(a.date)-new Date(b.date));
+        const series = [];
+        let bal = 0;
+        sorted.forEach(t=>{
+          bal += (t.type==='income'? t.amount : -t.amount);
+          series.push({date:t.date, balance: bal});
+        });
+        return series;
+      }
+    }
+
+    // UI and app wiring -----------------------------------------------------------------------
+    const fm = new FinanceManager();
+
+    // Elements
+    const form = document.getElementById('tx-form');
+    const txList = document.getElementById('tx-list');
+    const balanceEl = document.getElementById('balance');
+    const incomeEl = document.getElementById('income');
+    const expenseEl = document.getElementById('expense');
+    const filterType = document.getElementById('filter-type');
+    const currencySelect = document.getElementById('currency-select');
+
+    // Charts
+    const pieCtx = document.getElementById('pieChart').getContext('2d');
+    const lineCtx = document.getElementById('lineChart').getContext('2d');
+    let pieChart=null, lineChart=null;
+
+    // Currency conversion rates cache
+    let ratesCache = {base: 'USD', rates: {}};
+
+    async function fetchRates(base='USD'){
+      try{
+        const res = await fetch(`https://api.exchangerate.host/latest?base=${base}`);
+        if(!res.ok) throw new Error('Rate fetch failed');
+        const data = await res.json();
+        ratesCache = {base: data.base, rates: data.rates, date: data.date};
+        return ratesCache;
+      }catch(e){console.error('Rates error',e);return ratesCache}
+    }
+
+    function convert(amount, from='USD', to='INR'){
+      if(from===to) return amount;
+      if(ratesCache.base !== from) {
+        // naive: assume ratesCache has USD base initially; for demo convert via USD
+        // will be refreshed on demand
+      }
+      const rate = (ratesCache.rates && ratesCache.rates[to]) || 1;
+      return amount * rate;
+    }
+
+    function formatCurrency(num, currency='INR'){
+      const locales = {INR:'en-IN', USD:'en-US', EUR:'de-DE', GBP:'en-GB'};
+      const locale = locales[currency] || 'en-US';
+      return new Intl.NumberFormat(locale, {style:'currency',currency}).format(num);
+    }
+
+    function renderTransactions(){
+      txList.innerHTML = '';
+      const filter = filterType.value;
+      const list = fm.transactions.filter(t=> filter==='all' ? true : t.type===filter ).sort((a,b)=> new Date(b.date)-new Date(a.date));
+      list.forEach(tx=>{
+        const el = document.createElement('div'); el.className='tx';
+        const left = document.createElement('div'); left.className='left';
+        const badge = document.createElement('div'); badge.className='badge'; badge.textContent = tx.type.toUpperCase();
+        const meta = document.createElement('div');
+        meta.innerHTML = `<div style="font-weight:600">${tx.title}</div><div class='muted'>${tx.category} • ${tx.date}</div>`;
+        left.appendChild(badge); left.appendChild(meta);
+
+        const right = document.createElement('div');
+        const amt = document.createElement('div'); amt.style.fontWeight='700';
+        const displayCurrency = currencySelect.value;
+        // Show amounts in selected currency (assuming USD base for conversion)
+        const converted = convert(tx.amount, 'USD', displayCurrency);
+        amt.textContent = (tx.type==='expense' ? '-' : '+') + ' ' + formatCurrency(Math.abs(converted), displayCurrency);
+
+        const controls = document.createElement('div'); controls.className='controls';
+        const editBtn = document.createElement('button'); editBtn.className='small'; editBtn.textContent='Edit';
+        const delBtn = document.createElement('button'); delBtn.className='small'; delBtn.textContent='Delete';
+        editBtn.onclick = ()=> startEdit(tx.id);
+        delBtn.onclick = ()=> { if(confirm('Delete this transaction?')) { fm.delete(tx.id); updateAll(); } };
+        controls.appendChild(editBtn); controls.appendChild(delBtn);
+
+        right.appendChild(amt); right.appendChild(controls);
+        el.appendChild(left); el.appendChild(right);
+        txList.appendChild(el);
+      });
+    }
+
+    function updateSummary(){
+      const {income, expense, balance} = fm.totals();
+      const cur = currencySelect.value;
+      balanceEl.textContent = formatCurrency(convert(balance,'USD',cur), cur);
+      incomeEl.textContent = formatCurrency(convert(income,'USD',cur), cur);
+      expenseEl.textContent = formatCurrency(convert(expense,'USD',cur), cur);
+    }
+
+    function renderCharts(){
+      const byCat = fm.byCategory();
+      const labels = Object.keys(byCat);
+      const data = labels.map(l=>byCat[l]);
+
+      if(pieChart) pieChart.destroy();
+      pieChart = new Chart(pieCtx, {
+        type:'pie', data:{labels, datasets:[{data}]}, options:{plugins:{legend:{position:'right'}}}
+      });
+
+      const series = fm.balanceSeries();
+      const dates = series.map(s=>s.date);
+      const balances = series.map(s=>s.balance);
+      if(lineChart) lineChart.destroy();
+      lineChart = new Chart(lineCtx, {
+        type:'line', data:{labels:dates, datasets:[{label:'Balance',data:balances,fill:false,tension:0.2}]}, options:{scales:{y:{beginAtZero:false}}}
+      });
+    }
+
+    function updateAll(){
+      renderTransactions();
+      updateSummary();
+      renderCharts();
+    }
+
+    // Form handling & validation
+    let editingId = null;
+    form.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const title = document.getElementById('title').value.trim();
+      const amount = Number(document.getElementById('amount').value);
+      const type = document.getElementById('type').value;
+      const category = document.getElementById('category').value.trim();
+      const date = document.getElementById('date').value || new Date().toISOString().slice(0,10);
+
+      // Validation
+      const errors = [];
+      if(!title) errors.push('Title required');
+      if(!category) errors.push('Category required');
+      if(!amount || isNaN(amount) || amount<=0) errors.push('Amount must be a positive number');
+      if(errors.length){ alert(errors.join('\n')); return; }
+
+      const tx = {title, amount, category, type, date};
+      try{
+        if(editingId){ fm.edit(editingId, tx); editingId = null; form.querySelector('button[type=submit]').textContent='Add'; }
+        else fm.add(tx);
+        form.reset();
+        updateAll();
+      }catch(err){alert('Error: '+err.message)}
+    });
+
+    function startEdit(id){
+      const tx = fm.transactions.find(t=>t.id===id);
+      if(!tx) return;
+      editingId = id;
+      document.getElementById('title').value = tx.title;
+      document.getElementById('amount').value = tx.amount;
+      document.getElementById('type').value = tx.type;
+      document.getElementById('category').value = tx.category;
+      document.getElementById('date').value = tx.date;
+      form.querySelector('button[type=submit]').textContent='Save';
+      window.scrollTo({top:0,behavior:'smooth'});
+    }
+
+    document.getElementById('clear-local').addEventListener('click', ()=>{
+      if(confirm('Clear all transactions in localStorage?')){ fm.clear(); updateAll(); }
+    });
+
+    document.getElementById('populate-sample').addEventListener('click', ()=>{
+      fm.clear();
+      const samples = [
+        {title:'Salary',amount:1200,category:'Salary',type:'income',date:'2025-09-01'},
+        {title:'Grocery',amount:60,category:'Food',type:'expense',date:'2025-09-03'},
+        {title:'Freelance',amount:300,category:'Work',type:'income',date:'2025-09-10'},
+        {title:'Electricity',amount:40,category:'Bills',type:'expense',date:'2025-09-12'},
+        {title:'Dinner',amount:25,category:'Food',type:'expense',date:'2025-09-14'},
+      ];
+      samples.forEach(s=>fm.add(s));
+      updateAll();
+    });
+
+    filterType.addEventListener('change', renderTransactions);
+    currencySelect.addEventListener('change', ()=>{
+      // fetch fresh rates for selected currency (base USD assumed)
+      fetchRates('USD').then(()=>updateAll());
+    });
+
+    // initial load
+    (async ()=>{
+      if(fm.transactions.length===0){
+        // populate sample for first-time experience
+        document.getElementById('populate-sample').click();
+      }
+      await fetchRates('USD');
+      updateAll();
+    })();
+
+    // Expose for debugging
+    window.FinanceManager = FinanceManager;
+    window.fm = fm;
+  </script>
+</body>
+</html>
